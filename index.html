@@ -293,7 +293,8 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-auth.js";
 import {
   getFirestore, collection, addDoc, updateDoc, deleteDoc, doc,
-  onSnapshot, query, orderBy, serverTimestamp, setDoc
+  onSnapshot, query, orderBy, serverTimestamp, setDoc,
+  getDoc, getDocs, writeBatch
 } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-firestore.js";
 
 // ======= GANTI DENGAN KONFIGURASI FIREBASE PROJECT KAMU =======
@@ -320,7 +321,73 @@ let setoranList = [];
 let selectedYear = new Date().getFullYear();
 let bulanMulai = null; // format "YYYY-MM" — bulan program tabungan mulai, sebelum ini tidak dihitung nunggak
 let unsubKeluarga = null, unsubSetoran = null, unsubPengaturan = null;
-const SETTINGS_DOC = () => doc(db,'pengaturan','umum');
+
+// ---------- DATA PER AKUN ----------
+// Semua data disimpan di users/{uid}/..., jadi tiap akun punya buku tabungan sendiri.
+let currentUid = null;
+const userCol = (nama) => collection(db, 'users', currentUid, nama);
+const userDoc = (nama, id) => doc(db, 'users', currentUid, nama, id);
+const SETTINGS_DOC = () => userDoc('pengaturan', 'umum');
+
+// Data lama (sebelum dipisah per akun) tersimpan di koleksi root.
+// Hanya akun ini yang menerima salinannya, satu kali saja.
+const LEGACY_OWNER_EMAIL = 'indraanggriawan17@gmail.com';
+
+async function migrasiDataLama(user){
+  if ((user.email || '').toLowerCase() !== LEGACY_OWNER_EMAIL) return;
+  const penanda = doc(db, 'users', user.uid, 'pengaturan', 'migrasi');
+  try {
+    const sudah = await getDoc(penanda);
+    if (sudah.exists() && sudah.data().selesai) return;
+
+    const [kSnap, sSnap, pSnap] = await Promise.all([
+      getDocs(collection(db, 'keluarga')),
+      getDocs(collection(db, 'setoran')),
+      getDoc(doc(db, 'pengaturan', 'umum'))
+    ]);
+
+    // ID dokumen dipertahankan supaya setoran.keluargaId tetap nyambung ke keluarganya
+    const tulis = [];
+    kSnap.forEach(d => tulis.push([doc(db, 'users', user.uid, 'keluarga', d.id), d.data()]));
+    sSnap.forEach(d => tulis.push([doc(db, 'users', user.uid, 'setoran', d.id), d.data()]));
+    if (pSnap.exists()) tulis.push([doc(db, 'users', user.uid, 'pengaturan', 'umum'), pSnap.data()]);
+
+    for (let i = 0; i < tulis.length; i += 400){
+      const batch = writeBatch(db);
+      tulis.slice(i, i + 400).forEach(([ref, data]) => batch.set(ref, data));
+      await batch.commit();
+    }
+    await setDoc(penanda, {
+      selesai: true,
+      waktu: serverTimestamp(),
+      jumlahKeluarga: kSnap.size,
+      jumlahSetoran: sSnap.size
+    });
+    if (tulis.length) showToast(`Data lama dipindahkan: ${kSnap.size} keluarga, ${sSnap.size} setoran.`);
+  } catch (err){
+    console.warn('Migrasi data lama gagal:', err);
+    showToast('Gagal memindahkan data lama. Coba keluar lalu masuk lagi.');
+  }
+}
+
+function stopListeners(){
+  if (unsubKeluarga) unsubKeluarga();
+  if (unsubSetoran) unsubSetoran();
+  if (unsubPengaturan) unsubPengaturan();
+  unsubKeluarga = unsubSetoran = unsubPengaturan = null;
+}
+
+function resetState(){
+  keluargaList = [];
+  setoranList = [];
+  bulanMulai = null;
+  selectedYear = new Date().getFullYear();
+  riwayatShowCount = 8;
+  riwayatBulanFilter = 'all';
+  const f = document.getElementById('riwayatBulanFilter');
+  if (f) f.value = 'all';
+  document.getElementById('fBulanMulai').value = '';
+}
 
 // ---------- AUTH ----------
 document.getElementById('loginForm').addEventListener('submit', async (e) => {
@@ -338,17 +405,20 @@ document.getElementById('loginForm').addEventListener('submit', async (e) => {
 
 document.getElementById('logoutBtn').addEventListener('click', () => signOut(auth));
 
-onAuthStateChanged(auth, (user) => {
+onAuthStateChanged(auth, async (user) => {
+  stopListeners();
+  resetState();
   if (user) {
+    currentUid = user.uid;
+    renderAll();
     document.getElementById('loginScreen').style.display = 'none';
     document.getElementById('appScreen').style.display = 'block';
-    startListeners();
+    await migrasiDataLama(user);
+    if (auth.currentUser && auth.currentUser.uid === user.uid) startListeners();
   } else {
+    currentUid = null;
     document.getElementById('loginScreen').style.display = 'flex';
     document.getElementById('appScreen').style.display = 'none';
-    if (unsubKeluarga) unsubKeluarga();
-    if (unsubSetoran) unsubSetoran();
-    if (unsubPengaturan) unsubPengaturan();
   }
 });
 
@@ -358,12 +428,12 @@ function startListeners(){
     document.getElementById('fBulanMulai').value = bulanMulai || '';
     renderAll();
   });
-  const qKeluarga = query(collection(db,'keluarga'), orderBy('urutan','asc'));
+  const qKeluarga = query(userCol('keluarga'), orderBy('urutan','asc'));
   unsubKeluarga = onSnapshot(qKeluarga, (snap) => {
     keluargaList = snap.docs.map(d => ({ id:d.id, ...d.data() }));
     renderAll();
   });
-  const qSetoran = query(collection(db,'setoran'), orderBy('tanggalTerima','desc'));
+  const qSetoran = query(userCol('setoran'), orderBy('tanggalTerima','desc'));
   unsubSetoran = onSnapshot(qSetoran, (snap) => {
     setoranList = snap.docs.map(d => ({ id:d.id, ...d.data() }));
     renderAll();
@@ -630,10 +700,10 @@ document.getElementById('formSetoran').addEventListener('submit', async (e) => {
 
   try {
     if (id){
-      await updateDoc(doc(db,'setoran',id), { keluargaId, tanggalTerima, jumlah, catatan, bulanCover });
+      await updateDoc(userDoc('setoran',id), { keluargaId, tanggalTerima, jumlah, catatan, bulanCover });
       showToast('Setoran diperbarui.');
     } else {
-      await addDoc(collection(db,'setoran'), { keluargaId, tanggalTerima, jumlah, catatan, bulanCover, createdAt: serverTimestamp() });
+      await addDoc(userCol('setoran'), { keluargaId, tanggalTerima, jumlah, catatan, bulanCover, createdAt: serverTimestamp() });
       showToast('Setoran tercatat.');
     }
     modalSetoran.style.display = 'none';
@@ -648,7 +718,7 @@ window.__editSetoran = (id) => {
 };
 window.__deleteSetoran = async (id) => {
   if (!confirm('Hapus setoran ini?')) return;
-  await deleteDoc(doc(db,'setoran',id));
+  await deleteDoc(userDoc('setoran',id));
   showToast('Setoran dihapus.');
 };
 
@@ -715,11 +785,11 @@ document.getElementById('formKeluarga').addEventListener('submit', async (e) => 
   if (!nama) return;
   const editId = document.getElementById('editKeluargaId').value;
   if (editId){
-    await updateDoc(doc(db,'keluarga',editId), { nama, iuran });
+    await updateDoc(userDoc('keluarga',editId), { nama, iuran });
     showToast('Keluarga diperbarui.');
   } else {
     const urutan = keluargaList.length ? Math.max(...keluargaList.map(k=>k.urutan||0)) + 1 : 1;
-    await addDoc(collection(db,'keluarga'), { nama, iuran, urutan });
+    await addDoc(userCol('keluarga'), { nama, iuran, urutan });
     showToast('Keluarga ditambahkan.');
   }
   batalEditKeluarga();
@@ -728,7 +798,7 @@ document.getElementById('formKeluarga').addEventListener('submit', async (e) => 
 
 window.__deleteKeluarga = async (id) => {
   if (!confirm('Hapus keluarga ini? Riwayat setoran terkait tidak akan otomatis terhapus.')) return;
-  await deleteDoc(doc(db,'keluarga',id));
+  await deleteDoc(userDoc('keluarga',id));
   renderKeluargaManageList();
   showToast('Keluarga dihapus.');
 };

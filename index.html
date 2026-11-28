@@ -63,6 +63,11 @@
   .stampMini{width:38px;height:38px;border-radius:50%;background:radial-gradient(circle at 35% 30%, #cc9c5f, var(--brass) 60%, var(--brass-dark));
     display:flex;align-items:center;justify-content:center;color:var(--cover-dark);font-family:'Fraunces',serif;font-weight:700;}
   .topbar h1{font-size:20px;margin:0;color:var(--cover);}
+  .akunBadge{display:inline-flex;align-items:center;gap:6px;margin-top:4px;font-size:12px;color:#6b6152;max-width:100%;}
+  .akunBadge .dot{width:7px;height:7px;border-radius:50%;background:var(--sage);flex-shrink:0;}
+  .akunBadge b{font-family:'IBM Plex Mono',monospace;font-weight:600;color:var(--cover);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .akunModal{background:var(--sage-bg);color:var(--sage);font-size:12px;padding:7px 10px;border-radius:5px;margin:-8px 0 16px;overflow-wrap:anywhere;}
+  .akunModal b{font-family:'IBM Plex Mono',monospace;}
   .topbar .yearSel{display:flex;align-items:center;gap:8px;}
   .yearSel select{padding:7px 10px;border-radius:4px;border:1px solid var(--paper-line);background:var(--paper-raised);font-family:'IBM Plex Mono',monospace;font-weight:600;}
   .logoutBtn{background:none;border:1px solid var(--paper-line);padding:7px 14px;border-radius:4px;font-size:13px;color:var(--ink);}
@@ -175,7 +180,10 @@
   <div class="topbar">
     <div class="brand">
       <div class="stampMini">TK</div>
-      <h1>Buku Tabungan Keluarga</h1>
+      <div style="min-width:0;">
+        <h1>Buku Tabungan Keluarga</h1>
+        <div class="akunBadge"><span class="dot"></span>Masuk sebagai <b class="akunEmail"></b></div>
+      </div>
     </div>
     <div class="yearSel">
       <select id="yearSelect"></select>
@@ -223,6 +231,7 @@
 <div class="modalOverlay" id="modalSetoran">
   <div class="modal">
     <h3 id="modalSetoranTitle">Catat Setoran</h3>
+    <div class="akunModal">Dicatat ke akun <b class="akunEmail"></b></div>
     <form id="formSetoran">
       <input type="hidden" id="setoranId">
       <div class="field">
@@ -258,6 +267,7 @@
 <div class="modalOverlay" id="modalKeluarga">
   <div class="modal">
     <h3>Kelola Keluarga</h3>
+    <div class="akunModal">Akun <b class="akunEmail"></b></div>
     <div class="field" style="border-bottom:1px solid var(--paper-line);padding-bottom:16px;margin-bottom:16px;">
       <label>Bulan program tabungan mulai</label>
       <input type="month" id="fBulanMulai">
@@ -410,6 +420,7 @@ onAuthStateChanged(auth, async (user) => {
   resetState();
   if (user) {
     currentUid = user.uid;
+    document.querySelectorAll('.akunEmail').forEach(el => el.textContent = user.email || '-');
     renderAll();
     document.getElementById('loginScreen').style.display = 'none';
     document.getElementById('appScreen').style.display = 'block';
@@ -417,6 +428,7 @@ onAuthStateChanged(auth, async (user) => {
     if (auth.currentUser && auth.currentUser.uid === user.uid) startListeners();
   } else {
     currentUid = null;
+    document.querySelectorAll('.akunEmail').forEach(el => el.textContent = '');
     document.getElementById('loginScreen').style.display = 'flex';
     document.getElementById('appScreen').style.display = 'none';
   }

@@ -45,16 +45,39 @@
     position:relative;}
   .passbook-cover::before{content:"";position:absolute;left:18px;top:18px;right:18px;bottom:18px;
     border:1px solid rgba(184,134,59,.35);border-radius:3px;pointer-events:none;}
-  .passbook-cover h1{color:var(--brass);font-size:26px;letter-spacing:.5px;margin:0 0 4px;text-align:center;}
-  .passbook-cover .sub{color:rgba(255,255,255,.55);text-align:center;font-size:13px;margin-bottom:32px;letter-spacing:1.5px;text-transform:uppercase;}
-  .passbook-cover label{display:block;color:rgba(255,255,255,.75);font-size:12px;margin:16px 0 6px;letter-spacing:.5px;}
-  .passbook-cover input{width:100%;padding:11px 12px;border-radius:4px;border:1px solid rgba(255,255,255,.15);
-    background:rgba(255,255,255,.06);color:#fff;font-size:14px;}
-  .passbook-cover input:focus{outline:none;border-color:var(--brass);}
-  .loginBtn{width:100%;margin-top:26px;padding:12px;background:var(--brass);color:var(--cover-dark);
-    border:none;border-radius:4px;font-weight:600;font-size:14px;letter-spacing:.5px;}
+  .loginLogo{display:block;width:72px;height:72px;margin:0 auto 18px;border-radius:50%;
+    box-shadow:0 0 0 3px var(--cover),0 0 0 4px rgba(184,134,59,.55),0 10px 24px rgba(0,0,0,.35);}
+  .passbook-cover h1{color:var(--brass);font-size:26px;letter-spacing:.5px;margin:0 0 4px;text-align:center;line-height:1.15;}
+  .passbook-cover .sub{color:rgba(255,255,255,.55);text-align:center;font-size:12px;margin-bottom:30px;letter-spacing:2px;text-transform:uppercase;}
+
+  /* Floating label */
+  .floatField{position:relative;margin-bottom:16px;}
+  .floatField input{width:100%;height:54px;padding:22px 14px 8px;border-radius:6px;
+    border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.05);
+    color:#fff;font-size:15px;font-family:inherit;transition:border-color .2s, background .2s, box-shadow .2s;}
+  .floatField.hasToggle input{padding-right:70px;}
+  .floatField label{position:absolute;left:14px;top:17px;color:rgba(255,255,255,.55);font-size:15px;
+    pointer-events:none;transform-origin:left top;transition:transform .18s ease, color .18s ease;}
+  .floatField input:focus{outline:none;border-color:var(--brass);background:rgba(255,255,255,.08);
+    box-shadow:0 0 0 3px rgba(184,134,59,.18);}
+  .floatField input:focus + label,
+  .floatField input:not(:placeholder-shown) + label,
+  .floatField input:-webkit-autofill + label{transform:translateY(-10px) scale(.76);color:rgba(255,255,255,.7);letter-spacing:.4px;}
+  .floatField input:focus + label{color:var(--brass);}
+  .floatField input:-webkit-autofill{-webkit-text-fill-color:#fff;caret-color:#fff;
+    -webkit-box-shadow:0 0 0 40px #23455A inset;transition:background-color 9999s;}
+  .floatField.invalid input{border-color:#d98c8c;}
+  .pwToggle{position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;
+    color:rgba(255,255,255,.6);font-size:12px;font-weight:600;letter-spacing:.4px;padding:8px;border-radius:4px;}
+  .pwToggle:hover{color:var(--brass);}
+  .pwToggle:focus-visible,.loginBtn:focus-visible{outline:2px solid var(--brass);outline-offset:2px;}
+
+  .loginBtn{width:100%;height:48px;margin-top:10px;background:var(--brass);color:var(--cover-dark);
+    border:none;border-radius:6px;font-weight:600;font-size:14.5px;letter-spacing:.5px;transition:background .2s, opacity .2s;}
   .loginBtn:hover{background:#c8985a;}
-  .loginErr{color:#e0a1a1;font-size:12.5px;margin-top:10px;min-height:16px;}
+  .loginBtn:disabled{opacity:.7;cursor:wait;}
+  .loginErr{color:#e8a9a9;font-size:12.5px;margin-top:12px;min-height:16px;text-align:center;}
+  @media (prefers-reduced-motion: reduce){ .floatField label, .floatField input{transition:none;} }
 
   /* ---------- APP SHELL ---------- */
   #appScreen{display:none;max-width:1080px;margin:0 auto;padding:28px 20px 80px;}
@@ -162,15 +185,21 @@
 <!-- ===================== LOGIN ===================== -->
 <div id="loginScreen">
   <div class="passbook-cover">
+    <img class="loginLogo" src="icon-192.png" alt="" width="72" height="72">
     <h1>Buku Tabungan<br>Keluarga</h1>
     <div class="sub">Khusus Bendahara</div>
-    <form id="loginForm">
-      <label for="loginEmail">Email</label>
-      <input type="email" id="loginEmail" required autocomplete="username">
-      <label for="loginPass">Kata sandi</label>
-      <input type="password" id="loginPass" required autocomplete="current-password">
-      <button type="submit" class="loginBtn">Masuk</button>
-      <div class="loginErr" id="loginErr"></div>
+    <form id="loginForm" novalidate>
+      <div class="floatField">
+        <input type="email" id="loginEmail" placeholder=" " required autocomplete="username" inputmode="email" autocapitalize="off" spellcheck="false">
+        <label for="loginEmail">Email</label>
+      </div>
+      <div class="floatField hasToggle">
+        <input type="password" id="loginPass" placeholder=" " required autocomplete="current-password">
+        <label for="loginPass">Kata sandi</label>
+        <button type="button" class="pwToggle" id="pwToggle" aria-label="Tampilkan kata sandi">Lihat</button>
+      </div>
+      <button type="submit" class="loginBtn" id="loginBtn">Masuk</button>
+      <div class="loginErr" id="loginErr" role="alert"></div>
     </form>
   </div>
 </div>
@@ -400,16 +429,52 @@ function resetState(){
 }
 
 // ---------- AUTH ----------
+const pwInput = document.getElementById('loginPass');
+const pwToggle = document.getElementById('pwToggle');
+pwToggle.addEventListener('click', () => {
+  const show = pwInput.type === 'password';
+  pwInput.type = show ? 'text' : 'password';
+  pwToggle.textContent = show ? 'Sembunyi' : 'Lihat';
+  pwToggle.setAttribute('aria-label', show ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi');
+  pwInput.focus();
+});
+['loginEmail','loginPass'].forEach(id => {
+  document.getElementById(id).addEventListener('input', (e) => {
+    e.target.parentElement.classList.remove('invalid');
+    document.getElementById('loginErr').textContent = '';
+  });
+});
+
 document.getElementById('loginForm').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const email = document.getElementById('loginEmail').value.trim();
-  const pass = document.getElementById('loginPass').value;
+  const emailEl = document.getElementById('loginEmail');
+  const email = emailEl.value.trim();
+  const pass = pwInput.value;
   const errEl = document.getElementById('loginErr');
+  const btn = document.getElementById('loginBtn');
   errEl.textContent = '';
+  if (!email || !emailEl.checkValidity()){
+    emailEl.parentElement.classList.add('invalid');
+    errEl.textContent = 'Isi email dengan benar.';
+    emailEl.focus(); return;
+  }
+  if (!pass){
+    pwInput.parentElement.classList.add('invalid');
+    errEl.textContent = 'Isi kata sandi.';
+    pwInput.focus(); return;
+  }
+  btn.disabled = true; btn.textContent = 'Memeriksa…';
   try {
     await signInWithEmailAndPassword(auth, email, pass);
+    pwInput.value = '';
   } catch (err) {
-    errEl.textContent = 'Email atau kata sandi salah.';
+    errEl.textContent = err.code === 'auth/too-many-requests'
+      ? 'Terlalu banyak percobaan. Coba lagi beberapa menit lagi.'
+      : err.code === 'auth/network-request-failed'
+        ? 'Tidak ada koneksi internet. Periksa jaringan lalu coba lagi.'
+        : 'Email atau kata sandi salah.';
+  } finally {
+    btn.disabled = false; btn.textContent = 'Masuk';
   }
 });
 
